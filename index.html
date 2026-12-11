@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CLP-to-Cloud &amp; OEE Monitor</title>
+<!--
+  CLP-to-Cloud & OEE Monitor
+  Projeto de estudo prático, desenvolvido de forma autônoma com apoio de IA.
+  100% client-side: nenhum dado sai do navegador. Todos os dados de demonstração são SIMULADOS.
+  Estrutura do arquivo:
+    1) CSS
+    2) HTML (abas: Visão Geral, Paradas, Dados OT→IT, SQL, DDS, Configuração, Sobre)
+    3) <script> ENGINE  -> lógica pura (simulador, parser CSV, limpeza, escalonamento, KPIs, SQL, DDS)
+    4) <script> UI      -> renderização, gráficos em canvas, eventos
+-->
+<style>
+:root{--bg:#0d1520;--panel:#142030;--panel2:#1a2a3d;--line:#263a52;--tx:#e6edf3;--mut:#8fa3ba;--acc:#38bdf8;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--r:10px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;background:linear-gradient(180deg,#112033,#0d1520)}
+h1{margin:0;font-size:20px;letter-spacing:.2px}
+h1 span{color:var(--acc)}
+.sub{color:var(--mut);font-size:12px;margin-top:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:600}
+button.small{padding:4px 8px;font-size:12px}
+nav{display:flex;flex-wrap:wrap;gap:4px;padding:8px 20px 0;border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
+nav button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);padding:8px 12px}
+nav button.active{color:var(--tx);border-bottom-color:var(--acc)}
+main{padding:16px 20px;max-width:1280px;margin:0 auto}
+.tab{display:none}.tab.active{display:block}
+.grid{display:grid;gap:12px}
+.kpis{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.card h3{margin:0 0 6px;font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.big{font-size:28px;font-weight:700}
+.note{color:var(--mut);font-size:12px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.cols2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+canvas{display:block;width:100%}
+.bar{display:grid;grid-template-columns:110px 1fr 60px;align-items:center;gap:8px;margin:6px 0}
+.track{position:relative;height:16px;background:#0b1320;border-radius:8px;overflow:hidden}
+.fill{height:100%;border-radius:8px}
+.tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff;opacity:.7}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;position:sticky;top:0;background:var(--panel)}
+.tw{max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+tr.flag td{background:rgba(251,191,36,.08)}
+tr.fault td{background:rgba(248,113,113,.07)}
+pre,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+pre{background:#0b1320;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;margin:6px 0}
+textarea,input,select{background:#0b1320;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+textarea{width:100%;min-height:90px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+input[type=number]{width:90px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+.hero{text-align:center;padding:36px 16px}
+.hero h2{margin:0 0 8px;font-size:22px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:22px;text-align:left}
+.drop{border:2px dashed var(--line);border-radius:var(--r);padding:16px;margin-top:16px;color:var(--mut)}
+.drop.over{border-color:var(--acc);color:var(--tx)}
+#toast{position:fixed;right:16px;bottom:16px;max-width:420px;background:#1f2f45;border:1px solid var(--acc);border-radius:8px;padding:10px 14px;display:none;z-index:20;white-space:pre-wrap}
+#toast.err{border-color:var(--bad)}
+.when-nodata{display:none}
+body.nodata .when-data{display:none}
+body.nodata .when-nodata{display:block}
+.dds{background:#0b1320;border:1px solid var(--line);border-radius:8px;padding:14px;white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;min-height:260px}
+.cfg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 14px}
+.cfg label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)}
+.cfg input{width:100%}
+footer{color:var(--mut);font-size:12px;text-align:center;padding:18px}
+@media print{
+  body{background:#fff;color:#000}
+  header,nav,footer,.noprint,#toast{display:none!important}
+  .tab{display:none!important}.tab.print-on{display:block!important}
+  .dds{background:#fff;border:none;color:#000;font-size:12px}
+  .card{background:#fff;border-color:#999}
+}
+</style>
+</head>
+<body class="nodata">
+
+<header>
+  <div>
+    <h1>CLP-to-Cloud <span>&amp; OEE Monitor</span></h1>
+    <div class="sub">Do sinal bruto do CLP (0–27648) ao OEE e ao relatório de DDS — tudo no navegador · <span id="src">sem dados carregados</span></div>
+  </div>
+  <div class="btns noprint">
+    <button class="primary" id="btnSim">▶ Carregar Simulação de Linha Industrial</button>
+    <label class="btn">⬆ Enviar arquivo CSV<input type="file" id="file" accept=".csv,.txt,text/csv" hidden></label>
+    <button id="btnSample">⬇ Baixar CSV de exemplo</button>
+  </div>
+</header>
+
+<nav class="noprint" id="nav">
+  <button data-tab="overview" class="active">Visão Geral</button>
+  <button data-tab="stops">Paradas &amp; Diagnóstico</button>
+  <button data-tab="data">Dados OT→IT</button>
+  <button data-tab="sql">Consultas SQL</button>
+  <button data-tab="dds">Relatório DDS</button>
+  <button data-tab="config">Configuração</button>
+  <button data-tab="about">Sobre / Arquitetura</button>
+</nav>
+
+<main>
+
+<!-- ================= VISÃO GERAL ================= -->
+<section class="tab active" id="tab-overview">
+  <div class="when-nodata hero card">
+    <h2>Teste em 1 clique, sem instalar nada</h2>
+    <div class="note">Simule uma célula de produção ou envie o CSV exportado do seu CLP/historiador. O processamento é local: nenhum dado é enviado para servidor algum.</div>
+    <div style="margin-top:16px" class="btns" style="justify-content:center">
+      <button class="primary" onclick="document.getElementById('btnSim').click()">▶ Carregar Simulação de Linha Industrial</button>
+    </div>
+    <div class="drop" id="drop">…ou arraste um arquivo .csv para cá (colunas: timestamp, temp_raw, pressure_raw, current_raw, plc_status, alarm_code, cycle_time_s, good_parts, scrap_parts)</div>
+    <div class="steps">
+      <div class="card"><h3>1 · OT → IT</h3>Escalonamento NORM_X/SCALE_X, validação de faixa Siemens, filtro de picos e interpolação.</div>
+      <div class="card"><h3>2 · Diagnóstico</h3>Código de alarme → mensagem, causa provável e ação de manutenção.</div>
+      <div class="card"><h3>3 · Indicadores</h3>Disponibilidade, Performance, Qualidade, OEE, MTTR, MTBF e Pareto de paradas.</div>
+      <div class="card"><h3>4 · Entrega</h3>Consultas SQL no navegador, relatório de DDS e exportação CSV.</div>
+    </div>
+  </div>
+
+  <div class="when-data">
+    <div class="grid kpis" id="kpis"></div>
+    <div class="grid cols2" style="margin-top:12px">
+      <div class="card"><h3>OEE e fatores (barra branca = meta)</h3><div id="oeebars"></div><div class="note" id="lossnote"></div></div>
+      <div class="card"><h3>Cascata de perdas (minutos)</h3><div id="losstable"></div></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3>Linha do tempo de estados do CLP</h3>
+      <canvas id="cv-tl"></canvas>
+      <div class="legend"><span><i style="background:#34d399"></i>Produzindo</span><span><i style="background:#f87171"></i>Falha</span><span><i style="background:#fbbf24"></i>Setup</span><span><i style="background:#fb923c"></i>Sem material</span><span><i style="background:#64748b"></i>Planejada</span></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3>Sinal analógico: bruto escalonado × tratado</h3>
+        <select id="chsel"></select></div>
+      <canvas id="cv-trend"></canvas>
+      <div class="note mono" id="trend-info">Passe o mouse sobre o gráfico. Cinza = leitura bruta escalonada · Azul = tratada · Pontos vermelhos = leituras corrigidas · Linhas tracejadas = limites.</div>
+    </div>
+    <div class="grid cols2" style="margin-top:12px">
+      <div class="card"><h3>Pareto de paradas (min)</h3><canvas id="cv-pareto"></canvas></div>
+      <div class="card"><h3>Produção por hora (boas × refugo)</h3><canvas id="cv-hour"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PARADAS ================= -->
+<section class="tab" id="tab-stops">
+  <div class="when-nodata card">Carregue a simulação ou um CSV para ver o diagnóstico.</div>
+  <div class="when-data">
+    <div class="btns noprint" style="margin-bottom:8px">
+      <label><input type="checkbox" id="onlyUnplanned" checked> ocultar paradas planejadas</label>
+      <button class="small" id="expStops">Exportar paradas (CSV)</button>
+    </div>
+    <div class="tw"><table id="stopsTable"></table></div>
+    <h3 style="margin:16px 0 6px">Ranking das causas de parada</h3>
+    <div class="tw"><table id="paretoTable"></table></div>
+  </div>
+</section>
+
+<!-- ================= DADOS ================= -->
+<section class="tab" id="tab-data">
+  <div class="when-nodata card">Carregue a simulação ou um CSV para ver o tratamento OT→IT.</div>
+  <div class="when-data">
+    <div class="grid kpis" id="cleanStats"></div>
+    <h3 style="margin:16px 0 4px">Equivalente do escalonamento em SCL (TIA Portal)</h3>
+    <div class="note">Gerado a partir da aba Configuração. O mesmo cálculo que o navegador executa aqui é o que o FB do CLP faria no campo.</div>
+    <pre id="scl"></pre>
+    <div class="btns noprint" style="margin:10px 0">
+      <label><input type="checkbox" id="onlyAnom"> mostrar somente linhas com anomalia</label>
+      <button class="small" id="expData">Exportar dados tratados (CSV)</button>
+    </div>
+    <div class="tw"><table id="dataTable"></table></div>
+    <div class="note" id="dataNote"></div>
+  </div>
+</section>
+
+<!-- ================= SQL ================= -->
+<section class="tab" id="tab-sql">
+  <div class="when-nodata card">Carregue a simulação ou um CSV para consultar as tabelas.</div>
+  <div class="when-data">
+    <div class="card">
+      <h3>Console SQL (motor SELECT em JavaScript · somente leitura)</h3>
+      <div class="note">Suporta SELECT, WHERE (AND/OR/NOT, LIKE, IN, BETWEEN, IS NULL), GROUP BY, HAVING, ORDER BY, LIMIT, DISTINCT e COUNT/SUM/AVG/MIN/MAX/ROUND/ABS/UPPER/LOWER/COALESCE. Ctrl+Enter executa.</div>
+      <div class="chips" id="sqlChips"></div>
+      <textarea id="sql" spellcheck="false"></textarea>
+      <div class="btns" style="margin-top:8px"><button class="primary" id="runSql">Executar</button><button id="expSql" class="small">Exportar resultado (CSV)</button></div>
+      <div class="note" id="sqlMsg" style="margin:8px 0"></div>
+      <div class="tw"><table id="sqlOut"></table></div>
+      <div class="note" id="schema" style="margin-top:10px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DDS ================= -->
+<section class="tab" id="tab-dds">
+  <div class="when-nodata card">Carregue a simulação ou um CSV para gerar o resumo do turno.</div>
+  <div class="when-data">
+    <div class="btns noprint" style="margin-bottom:8px">
+      <button id="copyDds" class="primary">Copiar texto</button>
+      <button id="dlDds">Baixar .txt</button>
+      <button id="expKpi">Exportar KPIs (CSV)</button>
+      <button id="printDds">Imprimir / Salvar PDF</button>
+      <label><input type="checkbox" id="brFmt" checked> CSV no formato Excel BR (; e vírgula decimal)</label>
+    </div>
+    <div class="note noprint">O texto abaixo é editável antes de copiar/imprimir (ex.: ajustar responsáveis e prazos).</div>
+    <div class="dds" id="dds" contenteditable="true"></div>
+  </div>
+</section>
+
+<!-- ================= CONFIG ================= -->
+<section class="tab" id="tab-config">
+  <div class="card">
+    <h3>Canais analógicos (unidades de engenharia)</h3>
+    <div class="note">Escalonamento linear: valor = mín + bruto/27648 × (máx − mín). Alterar qualquer campo reprocessa os dados na hora.</div>
+    <div id="cfgChannels" style="margin-top:8px"></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h3>Tratamento, produção e metas</h3>
+    <div class="cfg" id="cfgGlobal"></div>
+    <div class="note" style="margin-top:8px">Faixa válida padrão: −4864 a 32511 (underrange/overrange de entradas analógicas Siemens). 32767 e −32768 indicam rompimento de fio/overflow. Valores entre 27648 e 32511 são mantidos, mas sinalizados como SOBREFAIXA.</div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h3>Dicionário de falhas (JSON editável)</h3>
+    <div class="note">Formato: {"203":{"msg":"...","cat":"...","causa":"...","acao":"..."}}. Status do CLP: 1 Produzindo · 2 Falha · 3 Setup · 4 Sem material · 5 Parada planejada (fora do tempo planejado).</div>
+    <textarea id="dict" style="min-height:220px" spellcheck="false"></textarea>
+    <div class="btns" style="margin-top:8px"><button id="applyDict" class="primary">Aplicar dicionário</button><button id="resetCfg">Restaurar tudo ao padrão</button></div>
+  </div>
+</section>
+
+<!-- ================= SOBRE ================= -->
+<section class="tab" id="tab-about">
+  <div class="card">
+    <h3>Sobre o projeto</h3>
+    <p><b>Projeto de estudo prático, desenvolvido de forma autônoma com apoio de IA.</b> Demonstra como a lógica de automação (CLP Siemens, escalonamento analógico, códigos de falha) se conecta ao mundo de dados (limpeza, SQL, indicadores) — a ponte OT→IT da Indústria 4.0. Todos os dados de demonstração são <b>simulados</b>; nenhum dado pessoal ou de empresa é usado, e o processamento ocorre integralmente no navegador.</p>
+    <h3>Arquitetura</h3>
+<pre>
+  [CLP / Historiador]            [Navegador (este app)]
+  AI 0–27648, status,   CSV    ┌────────────────────────────────────────────┐
+  alarme, ciclo, peças ───────▶│ 1. Parser CSV (aliases de colunas, ; ou ,) │
+                               │ 2. Validação de faixa (−4864…32511)        │
+                               │ 3. Filtro de picos (mediana móvel) +       │
+                               │    interpolação linear + suavização        │
+                               │ 4. Escalonamento → unidades de engenharia  │
+                               │ 5. Dicionário de falhas (causa / ação)     │
+                               │ 6. Segmentação de paradas (eventos)        │
+                               │ 7. KPIs: A, P, Q, OEE, MTTR, MTBF, Pareto  │
+                               │ 8. Tabelas relacionais → motor SQL         │
+                               │ 9. Gráficos (canvas) + DDS + export CSV    │
+                               └────────────────────────────────────────────┘
+</pre>
+    <h3>Premissas técnicas</h3>
+    <ul>
+      <li>Cada linha do CSV é uma amostra com período inferido pelos timestamps (a simulação usa 1 min). Durações = nº de amostras × período.</li>
+      <li><b>Tempo planejado</b> = todas as amostras exceto status 5 (parada planejada). <b>Disponibilidade</b> = tempo em RUN ÷ tempo planejado. Falhas, setups e falta de material reduzem a disponibilidade.</li>
+      <li><b>Performance</b> = (peças totais × ciclo ideal) ÷ tempo em RUN, limitada a 100%. <b>Qualidade</b> = peças boas ÷ peças totais. <b>OEE</b> = A × P × Q.</li>
+      <li><b>MTTR</b> = duração média das paradas por falha (status 2). <b>MTBF</b> = tempo em RUN ÷ nº de falhas.</li>
+      <li>Picos: um ponto é descartado se desvia da mediana da janela de 5 amostras mais que X% da faixa do sensor (configurável) e é substituído por interpolação.</li>
+      <li>O dicionário de falhas é um exemplo didático; em campo deve refletir o manual da máquina e o DB de alarmes do CLP.</li>
+    </ul>
+    <h3>Esquema equivalente em banco de produção (SQL Server / PostgreSQL)</h3>
+<pre>
+CREATE TABLE leituras (ts TIMESTAMP, temp_raw INT, temp_c REAL, pressao_raw INT, pressao_bar REAL,
+  corrente_raw INT, corrente_a REAL, status SMALLINT, alarme INT, ciclo_s REAL, boas INT, refugo INT, flag_dados VARCHAR(24));
+CREATE TABLE paradas  (id INT, inicio TIMESTAMP, fim TIMESTAMP, duracao_min REAL, codigo INT, categoria VARCHAR(40), tipo VARCHAR(16));
+</pre>
+    <h3>Limitações</h3>
+    <p class="note">Não substitui um MES/historiador. O motor SQL é uma implementação didática de subconjunto (sem JOIN/subconsultas). Para uso real, validar limites, ciclo ideal e dicionário com a engenharia e a manutenção da planta.</p>
+  </div>
+</section>
+</main>
+
+<footer>CLP-to-Cloud &amp; OEE Monitor · projeto de estudo prático autônomo com apoio de IA · dados 100% simulados · processamento local no navegador</footer>
+<div id="toast"></div>
+
+<!-- =====================================================================
+     ENGINE — lógica pura, sem DOM (testável em Node)
+     ===================================================================== -->
+<script id="engine">
+'use strict';
+const ENGINE = (() => {
+
+  const RAW_FS = 27648;  // fundo de escala nominal de entradas analógicas Siemens
+  const STATUS_NAMES = {1:'Produzindo', 2:'Falha', 3:'Setup/Troca', 4:'Aguardando material', 5:'Parada planejada'};
+
+  /* Dicionário de falhas: código numérico do CLP -> mensagem, categoria, causa provável, ação. */
+  const DEFAULT_DICT = {
+    101:{msg:'Emergência acionada', cat:'Segurança', causa:'Botão de emergência pressionado ou relé de segurança desarmado.', acao:'Identificar o motivo do acionamento, inspecionar a área, rearmar o relé de segurança e confirmar condição segura antes de religar.'},
+    102:{msg:'Cortina de luz interrompida', cat:'Segurança', causa:'Operador ou peça na área protegida; sensor desalinhado ou sujo.', acao:'Liberar a área, limpar/realinhar emissor e receptor, checar LED de diagnóstico e fiação do canal.'},
+    201:{msg:'Sobretemperatura', cat:'Processo/Térmica', causa:'Falha de refrigeração (vazão baixa, filtro obstruído) ou termopar/malha PID fora de controle.', acao:'Verificar circuito de refrigeração, filtro e bomba; conferir termopar e sintonia PID; aguardar normalização antes de partir.'},
+    202:{msg:'Baixa pressão pneumática', cat:'Utilidades', causa:'Vazamento na linha, compressor em falha ou regulador desajustado.', acao:'Checar manômetro e purgadores, procurar vazamentos em mangueiras/conexões, validar compressor e regulador.'},
+    203:{msg:'Sobrecorrente do motor', cat:'Elétrica/Mecânica', causa:'Travamento mecânico, rolamento danificado, sobrecarga ou proteção mal ajustada.', acao:'Inspecionar acoplamento e rolamentos, medir corrente por fase, verificar relé térmico/inversor e lubrificação.'},
+    301:{msg:'Falta de material', cat:'Logística/Abastecimento', causa:'Alimentador vazio, atraso de abastecimento ou sensor de presença com falha.', acao:'Acionar abastecimento, verificar sensor de presença e fluxo do alimentador; revisar ponto de reposição (kanban).'},
+    302:{msg:'Falha de comunicação PROFINET', cat:'Comunicação/Rede', causa:'Cabo ou conector, switch, perda de nome/IP do dispositivo ou ruído EMI.', acao:'Checar LEDs e cabo, usar Online & Diagnóstico no TIA Portal, conferir nome PROFINET e blindagem/aterramento.'},
+    303:{msg:'Fim de curso não atingido', cat:'Mecânica/Pneumática', causa:'Cilindro lento ou travado, sensor magnético desajustado ou falta de lubrificação.', acao:'Verificar velocidade do cilindro (reguladores de fluxo), reposicionar sensor, checar ar/lubrificação e folgas.'},
+    401:{msg:'Setup / troca de ferramenta', cat:'Setup', causa:'Troca de produto ou ferramenta.', acao:'Seguir checklist de setup (SMED), registrar o tempo e buscar converter atividades internas em externas.'},
+    501:{msg:'Parada planejada', cat:'Planejada', causa:'Intervalo/refeição ou parada programada.', acao:'Nenhuma ação.'}
+  };
+
+  const DEFAULT_CFG = {
+    channels: {
+      temp :{label:'Temperatura do molde', unit:'°C',  lo:0, hi:150, limLo:20, limHi:85, dec:1},
+      press:{label:'Pressão pneumática',   unit:'bar', lo:0, hi:10,  limLo:5,  limHi:8,  dec:2},
+      curr :{label:'Corrente do motor',    unit:'A',   lo:0, hi:20,  limLo:0,  limHi:12, dec:2}
+    },
+    idealCycle: 12,        // s/peça
+    rawMinValid: -4864,    // underrange Siemens
+    rawMaxValid: 32511,    // overrange Siemens
+    spikePct: 25,          // % da faixa do sensor
+    smooth: 3,             // janela de média móvel (1 = desligada)
+    targets: {disp:85, perf:90, qual:98, oee:65}
+  };
+
+  /* ---------- utilitários ---------- */
+  const pad = n => String(n).padStart(2,'0');
+  const fmtTs = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const rnd2 = (v,d=2) => Number.isFinite(v) ? Math.round(v*10**d)/10**d : null;
+  const median = a => { const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2 ? s[m] : (s[m-1]+s[m])/2; };
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const pct = v => Number.isFinite(v) ? (v*100).toFixed(1).replace('.',',')+'%' : 'n/d';
+  const f1 = v => Number.isFinite(v) ? v.toFixed(1).replace('.',',') : 'n/d';
+
+  /* =====================================================================
+     1) SIMULADOR — gera um CSV como se viesse do CLP/historiador
+     Turno de 8 h (480 amostras de 1 min), sinais analógicos brutos 0–27648,
+     falhas com sinais precursores, ruído, picos e rompimento de fio.
+     ===================================================================== */
+  function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+  function generateSimCSV(seed = 42, baseDate = new Date()){
+    const rnd = mulberry32(seed);
+    const gauss = () => { let u=0; for(let i=0;i<4;i++) u+=rnd(); return (u-2)/0.577; };
+    const N = 480;
+    const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 6, 0, 0);
+    // s = minuto inicial, d = duração, code = alarme, st = status do CLP
+    const events = [
+      {s:70, d:4, code:301, st:4}, {s:145,d:14,code:203,st:2}, {s:210,d:10,code:401,st:3},
+      {s:240,d:15,code:501,st:5},  {s:305,d:8, code:202,st:2}, {s:345,d:15,code:201,st:2},
+      {s:380,d:3, code:102,st:2},  {s:395,d:6, code:303,st:2}, {s:425,d:5, code:301,st:4},
+      {s:445,d:11,code:302,st:2}
+    ];
+    const evAt = t => events.find(e => t>=e.s && t<e.s+e.d);
+    // defeitos injetados nos sinais brutos (rompimento de fio, picos, perda de leitura)
+    const bad = {
+      temp :{37:32767, 38:32767, 100:27648, 275:''},
+      press:{190:27648, 222:32767, 223:32767, 224:32767, 440:''},
+      curr :{260:27648, 300:-32768, 410:0}
+    };
+    const toRaw = (v,lo,hi) => Math.round((v-lo)/(hi-lo)*RAW_FS);
+    const lines = ['timestamp,temp_raw,pressure_raw,current_raw,plc_status,alarm_code,cycle_time_s,good_parts,scrap_parts'];
+    for(let t=0;t<N;t++){
+      const ev = evAt(t), st = ev?ev.st:1, code = ev?ev.code:0, run = st===1;
+      // temperatura: ramo precursor antes da falha 201 e resfriamento depois
+      let T = 72 + 1.2*Math.sin(t/17) + 0.25*gauss();
+      if(t>=325 && t<345) T += (t-325)/20*20;
+      else if(t>=345 && t<360) T = 92 - (t-345)*1.2 + 0.2*gauss();
+      // pressão: queda gradual antes da falha 202 e recuperação
+      let P = 6.0 + 0.08*gauss();
+      if(t>=290 && t<305) P = 6 - (t-290)/15*1.8 + 0.05*gauss();
+      else if(t>=305 && t<313) P = 4.2 + (t-305)/8*1.8 + 0.05*gauss();
+      // corrente: sobe antes da falha 203 (travamento mecânico), cai com máquina parada
+      let C = run ? 8.5 + 0.3*gauss() : 1.8 + 0.15*gauss();
+      if(run && t>=130 && t<145) C += (t-130)/15*5.5;
+      // ciclo e peças
+      let ct = 0, good = 0, scrap = 0;
+      if(run){
+        ct = 12 + 0.25*gauss();
+        if(t>=150 && t<260) ct = 14.8 + 0.4*gauss();         // ciclo lento (perda de performance: desgaste de ferramenta)
+        const pcs = Math.floor(60/ct + rnd());
+        const pScrap = (t>=330 && t<345) ? 0.15 : 0.03;     // mais refugo com temperatura alta
+        for(let i=0;i<pcs;i++) (rnd()<pScrap) ? scrap++ : good++;
+      }
+      const ch = (k,v,lo,hi) => (bad[k] && (t in bad[k])) ? bad[k][t] : toRaw(v,lo,hi);
+      const ts = new Date(start.getTime()+t*60000);
+      lines.push([fmtTs(ts), ch('temp',T,0,150), ch('press',P,0,10), ch('curr',C,0,20), st, code, ct?ct.toFixed(2):0, good, scrap].join(','));
+    }
+    return lines.join('\n');
+  }
+
+  /* =====================================================================
+     2) PARSER CSV — tolera ; ou , , decimal com vírgula, nomes de coluna PT/EN
+     ===================================================================== */
+  const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+  const ALIASES = {
+    ts:    ['timestamp','datahora','time','datetime','data','hora','dt'],
+    temp:  ['tempraw','temperaturaraw','temp','temperatura','tempbruto'],
+    press: ['pressraw','pressureraw','pressaoraw','pressao','pressure','press'],
+    curr:  ['currraw','currentraw','correnteraw','corrente','current','curr'],
+    status:['plcstatus','status','estado','statusclp'],
+    alarm: ['alarmcode','alarme','codigoalarme','alarm','falha','codigofalha','codigo'],
+    ct:    ['cycletimes','cycletime','tempociclo','tempocicloS','ciclo','ciclos'],
+    good:  ['goodparts','pecasboas','boas','good','ok'],
+    scrap: ['scrapparts','refugo','scrap','pecasruins','pecasrefugo']
+  };
+  for(const k in ALIASES) ALIASES[k] = ALIASES[k].map(norm);
+
+  function splitLine(l,d){
+    const out=[]; let cur='', q=false;
+    for(let i=0;i<l.length;i++){
+      const c=l[i];
+      if(c==='"'){ if(q && l[i+1]==='"'){cur+='"';i++;} else q=!q; }
+      else if(c===d && !q){ out.push(cur); cur=''; }
+      else cur+=c;
+    }
+    out.push(cur);
+    return out.map(s=>s.trim());
+  }
+  const num = s => { if(s===undefined||s===null||String(s).trim()==='') return NaN; const v=parseFloat(String(s).replace(',','.')); return Number.isFinite(v)?v:NaN; };
+  function parseTs(s){
+    if(!s) return null;
+    let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(s);
+    if(m) return new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+(m[6]||0));
+    const d = new Date(s.replace(' ','T'));
+    return isNaN(d) ? null : d;
+  }
+
+  function parseCSV(text){
+    text = text.replace(/^\uFEFF/,'');
+    const lines = text.split(/\r?\n/).filter(l=>l.trim()!=='');
+    if(lines.length<2) throw new Error('O CSV precisa ter cabeçalho e ao menos uma linha de dados.');
+    const delim = ((lines[0].match(/;/g)||[]).length > (lines[0].match(/,/g)||[]).length) ? ';' : ',';
+    const headers = splitLine(lines[0],delim).map(norm);
+    const idx = {};
+    for(const k in ALIASES){ const j = headers.findIndex(h=>ALIASES[k].includes(h)); if(j>=0) idx[k]=j; }
+    if(idx.status===undefined && idx.alarm===undefined)
+      throw new Error('Não encontrei coluna de status nem de alarme. Colunas reconhecidas: timestamp, temp_raw, pressure_raw, current_raw, plc_status, alarm_code, cycle_time_s, good_parts, scrap_parts (ou equivalentes em português).');
+    const warnings = [];
+    const names = {ts:'timestamp',temp:'temperatura',press:'pressão',curr:'corrente',status:'status',alarm:'código de alarme',ct:'tempo de ciclo',good:'peças boas',scrap:'refugo'};
+    for(const k in names) if(idx[k]===undefined) warnings.push(`Coluna de ${names[k]} não encontrada — tratada como ausente.`);
+    const rows = [];
+    for(let li=1; li<lines.length; li++){
+      const c = splitLine(lines[li],delim);
+      if(c.length<2) continue;
+      const g = k => idx[k]===undefined ? NaN : num(c[idx[k]]);
+      const tsRaw = idx.ts===undefined ? '' : c[idx.ts];
+      rows.push({ts:parseTs(tsRaw), temp:g('temp'), press:g('press'), curr:g('curr'),
+                 status:g('status'), alarm:g('alarm'), ct:g('ct'), good:g('good'), scrap:g('scrap')});
+    }
+    if(rows.length<10) warnings.push('Poucas linhas (<10): os indicadores podem não ser representativos.');
+    if(rows.every(r=>r.ts)) rows.sort((a,b)=>a.ts-b.ts);
+    return {rows, warnings, delimiter:delim};
+  }
+
+  /* =====================================================================
+     3) TRATAMENTO OT→IT por canal analógico
+        a) valida faixa  b) detecta picos (mediana de 5)  c) interpola  d) suaviza
+     ===================================================================== */
+  function cleanChannel(raws, ch, cfg){
+    const n=raws.length, span=ch.hi-ch.lo;
+    const absent = raws.every(v=>!Number.isFinite(v));
+    // escalonamento linear (equivalente a NORM_X + SCALE_X)
+    const eng = raws.map(v=>Number.isFinite(v) ? ch.lo + v/RAW_FS*span : NaN);
+    const flag = new Array(n).fill('OK'), ok = new Array(n).fill(false);
+    let nInv=0, nSpike=0, nOver=0;
+    for(let i=0;i<n;i++){
+      const v=raws[i];
+      if(!Number.isFinite(v) || v<cfg.rawMinValid || v>cfg.rawMaxValid){ flag[i]='INVALIDO'; nInv++; }
+      else { ok[i]=true; if(v>RAW_FS || v<0){ flag[i]='SOBREFAIXA'; nOver++; } }
+    }
+    if(!absent){
+      for(let i=0;i<n;i++){
+        if(!ok[i]) continue;
+        const w=[]; for(let j=Math.max(0,i-2); j<=Math.min(n-1,i+2); j++) if(ok[j]) w.push(eng[j]);
+        if(w.length>=3 && Math.abs(eng[i]-median(w)) > cfg.spikePct/100*span){ flag[i]='PICO'; nSpike++; ok[i]=false; }
+      }
+    }
+    // interpolação linear entre vizinhos bons
+    const val = eng.slice(), prevG=new Array(n), nextG=new Array(n);
+    let last=-1; for(let i=0;i<n;i++){ if(ok[i]) last=i; prevG[i]=last; }
+    last=-1; for(let i=n-1;i>=0;i--){ if(ok[i]) last=i; nextG[i]=last; }
+    for(let i=0;i<n;i++){
+      if(ok[i]) continue;
+      if(absent){ val[i]=NaN; continue; }
+      const p=prevG[i], q=nextG[i];
+      if(p>=0&&q>=0) val[i]=eng[p]+(eng[q]-eng[p])*(i-p)/(q-p);
+      else if(p>=0) val[i]=eng[p];
+      else if(q>=0) val[i]=eng[q];
+      else val[i]=NaN;
+    }
+    // suavização por média móvel centrada
+    let out = val;
+    const w = Math.max(1, Math.round(cfg.smooth)|0);
+    if(w>1 && !absent){
+      const h=w>>1; out=val.map((_,i)=>{ let s=0,c=0; for(let j=Math.max(0,i-h); j<=Math.min(n-1,i+h); j++) if(Number.isFinite(val[j])){s+=val[j];c++;} return c?s/c:NaN; });
+    }
+    return {absent, eng, val:out, flag, nInv, nSpike, nOver};
+  }
+
+  function lookup(dict, code, status){
+    if(code>0 && dict[code]) return dict[code];
+    if(code>0) return {msg:`Código ${code} não mapeado`, cat:'Não classificada', causa:'Código fora do dicionário de falhas.', acao:'Consultar o manual/diagnóstico do CLP e cadastrar o código no dicionário (aba Configuração).'};
+    if(status===5) return {msg:'Parada planejada', cat:'Planejada', causa:'Intervalo ou parada programada.', acao:'Nenhuma ação.'};
+    if(status===3) return {msg:'Setup / troca', cat:'Setup', causa:'Troca de produto ou ferramenta.', acao:'Seguir checklist de setup.'};
+    if(status===4) return {msg:'Falta de material', cat:'Logística/Abastecimento', causa:'Alimentação interrompida.', acao:'Verificar abastecimento.'};
+    return {msg:'Parada sem código de alarme', cat:'Não classificada', causa:'O CLP não reportou alarme (parada manual ou falta de diagnóstico na lógica).', acao:'Padronizar o apontamento de parada na IHM e revisar o diagnóstico no CLP.'};
+  }
+
+  function inferPeriod(rows){
+    const d=[]; for(let i=1;i<rows.length;i++) if(rows[i].ts&&rows[i-1].ts){ const m=(rows[i].ts-rows[i-1].ts)/60000; if(m>0) d.push(m); }
+    return d.length ? Math.max(1/60, Math.round(median(d)*10000)/10000) : 1;
+  }
+
+  /* =====================================================================
+     4) PIPELINE COMPLETO: linhas brutas -> linhas tratadas, eventos, KPIs
+     ===================================================================== */
+  function process(rawRows, cfg, dict){
+    const n = rawRows.length, period = inferPeriod(rawRows);
+    const series = {};
+    for(const k of ['temp','press','curr']) series[k] = cleanChannel(rawRows.map(r=>r[k]), cfg.channels[k], cfg);
+    let unknownStatus = 0;
+    const rank = ['INVALIDO','PICO','SOBREFAIXA'], flagName = {INVALIDO:'INVALIDO_INTERPOLADO',PICO:'PICO_FILTRADO',SOBREFAIXA:'SOBREFAIXA',OK:'OK'};
+    const rows = rawRows.map((r,i)=>{
+      let st = Number.isFinite(r.status) ? Math.round(r.status) : (r.alarm>0 ? 2 : 1);
+      if(!STATUS_NAMES[st]){ st=2; unknownStatus++; }
+      const code = Number.isFinite(r.alarm) ? Math.round(r.alarm) : 0;
+      const d = code>0 ? lookup(dict,code,st) : null;
+      const fl = ['temp','press','curr'].map(k=>series[k].flag[i]);
+      const f = rank.find(x=>fl.includes(x)) || 'OK';
+      const dt = r.ts;
+      const good = Number.isFinite(r.good)?r.good:0, scrap = Number.isFinite(r.scrap)?r.scrap:0;
+      const val = k => series[k].absent ? null : rnd2(series[k].val[i], cfg.channels[k].dec);
+      return {
+        ts: dt ? fmtTs(dt) : `T+${Math.round(i*period)}min`,
+        hora: dt ? dt.getHours() : Math.floor(i*period/60),
+        temp_raw: Number.isFinite(r.temp)?r.temp:null,  temp_c: val('temp'),
+        pressao_raw: Number.isFinite(r.press)?r.press:null, pressao_bar: val('press'),
+        corrente_raw: Number.isFinite(r.curr)?r.curr:null, corrente_a: val('curr'),
+        status: st, status_nome: STATUS_NAMES[st],
+        alarme: code, alarme_msg: d ? d.msg : '', categoria: d ? d.cat : (st===1?'':lookup(dict,0,st).cat),
+        ciclo_s: Number.isFinite(r.ct)?r.ct:0, boas: good, refugo: scrap, flag_dados: flagName[f]
+      };
+    });
+
+    // --- eventos de parada: linhas consecutivas com mesmo (status, alarme) fora de RUN
+    const events=[]; let cur=null;
+    rows.forEach((r,i)=>{
+      if(r.status===1){ cur=null; return; }
+      const key=r.status+'|'+r.alarme;
+      if(cur && cur.key===key){ cur.i1=i; cur.n++; }
+      else { cur={key,i0:i,i1:i,n:1,status:r.status,code:r.alarme}; events.push(cur); }
+    });
+    events.forEach((e,k)=>{
+      const d = lookup(dict,e.code,e.status);
+      e.id=k+1; e.inicio=rows[e.i0].ts; e.fim=rows[e.i1].ts;
+      e.duracao_min=rnd2(e.n*period,2); e.codigo=e.code; e.status_nome=STATUS_NAMES[e.status];
+      e.mensagem=d.msg; e.categoria=d.cat; e.causa=d.causa; e.acao=d.acao;
+      e.tipo = e.status===5 ? 'PLANEJADA' : 'NAO_PLANEJADA';
+    });
+
+    // --- KPIs
+    const planned = rows.filter(r=>r.status!==5).length*period;
+    const run = rows.filter(r=>r.status===1).length*period;
+    const good = rows.reduce((s,r)=>s+r.boas,0), scrap = rows.reduce((s,r)=>s+r.refugo,0), pieces = good+scrap;
+    const runRows = rows.filter(r=>r.status===1 && r.ciclo_s>0);
+    const avgCycle = runRows.length ? runRows.reduce((s,r)=>s+r.ciclo_s,0)/runRows.length : NaN;
+    const A = planned>0 ? run/planned : NaN;
+    const P = run>0 ? Math.min(1,(pieces*cfg.idealCycle/60)/run) : NaN;
+    const Q = pieces>0 ? good/pieces : NaN;
+    const O = A*P*Q;
+    const fails = events.filter(e=>e.status===2);
+    const failMin = fails.reduce((s,e)=>s+e.duracao_min,0);
+    const mttr = fails.length ? failMin/fails.length : NaN;
+    const mtbf = fails.length ? run/fails.length : NaN;
+    const idealMin = cfg.idealCycle/60;
+    const perfLoss = Math.max(0, run - pieces*idealMin), qualLoss = scrap*idealMin;
+    const kpi = {planned_min:planned, run_min:run, downtime_min:planned-run, pieces, good, scrap, avg_cycle_s:avgCycle,
+      availability:A, performance:P, quality:Q, oee:O, mttr_min:mttr, mtbf_min:mtbf, failures:fails.length,
+      stops:events.filter(e=>e.tipo==='NAO_PLANEJADA').length, perf_loss_min:perfLoss, qual_loss_min:qualLoss,
+      productive_min:Math.max(0,planned-(planned-run)-perfLoss-qualLoss)};
+
+    // --- Pareto das paradas não planejadas
+    const pm = new Map();
+    events.filter(e=>e.tipo==='NAO_PLANEJADA').forEach(e=>{
+      const k=e.codigo+'|'+e.mensagem;
+      if(!pm.has(k)) pm.set(k,{codigo:e.codigo,mensagem:e.mensagem,categoria:e.categoria,acao:e.acao,eventos:0,minutos:0});
+      const g=pm.get(k); g.eventos++; g.minutos+=e.duracao_min;
+    });
+    const pareto=[...pm.values()].sort((a,b)=>b.minutos-a.minutos);
+    const totalStop=pareto.reduce((s,p)=>s+p.minutos,0); let acc=0;
+    pareto.forEach(p=>{ p.minutos=rnd2(p.minutos,2); acc+=p.minutos; p.pct=totalStop?p.minutos/totalStop:0; p.acum=totalStop?acc/totalStop:0; });
+
+    // --- produção por hora
+    const hm=new Map();
+    rows.forEach(r=>{ if(!hm.has(r.hora)) hm.set(r.hora,{hora:r.hora,boas:0,refugo:0}); const h=hm.get(r.hora); h.boas+=r.boas; h.refugo+=r.refugo; });
+    const hourly=[...hm.values()].sort((a,b)=>a.hora-b.hora);
+
+    // --- tabelas relacionais para o motor SQL
+    const tables = {
+      leituras: rows,
+      paradas: events.map(e=>({id:e.id,inicio:e.inicio,fim:e.fim,duracao_min:e.duracao_min,codigo:e.codigo,status_nome:e.status_nome,
+        mensagem:e.mensagem,categoria:e.categoria,causa_provavel:e.causa,acao_recomendada:e.acao,tipo:e.tipo}))
+    };
+
+    const stats = {linhas:n, periodo_min:period,
+      invalidas: ['temp','press','curr'].reduce((s,k)=>s+series[k].nInv,0),
+      picos: ['temp','press','curr'].reduce((s,k)=>s+series[k].nSpike,0),
+      sobrefaixa: ['temp','press','curr'].reduce((s,k)=>s+series[k].nOver,0),
+      porCanal:{temp:series.temp, press:series.press, curr:series.curr},
+      linhasAnomalas: rows.filter(r=>r.flag_dados!=='OK').length, statusDesconhecido:unknownStatus};
+
+    const res = {rows, events, kpi, pareto, hourly, tables, series, stats, period};
+    res.insights = buildInsights(res, cfg);
+    return res;
+  }
+
+  /* ---------- insights automáticos (sinais precursores, metas, qualidade) ---------- */
+  function buildInsights(R, cfg){
+    const out=[], k=R.kpi, t=cfg.targets;
+    if(k.availability*100 < t.disp) out.push(`Disponibilidade ${pct(k.availability)} abaixo da meta de ${t.disp}%: ${f1(k.downtime_min)} min parados no turno.`);
+    if(k.performance*100 < t.perf) out.push(`Performance ${pct(k.performance)} abaixo da meta de ${t.perf}% (ciclo médio ${f1(k.avg_cycle_s)} s vs ideal ${cfg.idealCycle} s).`);
+    if(k.quality*100 < t.qual) out.push(`Qualidade ${pct(k.quality)} abaixo da meta de ${t.qual}%: ${k.scrap} peças de refugo.`);
+    // hora com ciclo mais lento
+    const byH=new Map(); R.rows.forEach(r=>{ if(r.status===1&&r.ciclo_s>0){ if(!byH.has(r.hora))byH.set(r.hora,[0,0]); const a=byH.get(r.hora); a[0]+=r.ciclo_s;a[1]++; }});
+    let worst=null; byH.forEach((a,h)=>{ const m=a[0]/a[1]; if(!worst||m>worst.m) worst={h,m}; });
+    if(worst && worst.m>cfg.idealCycle*1.05) out.push(`Ciclo mais lento na faixa das ${pad(worst.h)}h (média ${f1(worst.m)} s): investigar desgaste de ferramenta/regulagem de velocidade.`);
+    // sinais precursores: janela de 20 amostras antes de cada falha
+    const W=20;
+    R.events.filter(e=>e.status===2).forEach(e=>{
+      for(const key of ['temp','press','curr']){
+        const s=R.series[key], c=cfg.channels[key]; if(s.absent) continue;
+        let hi=-Infinity, lo=Infinity;
+        for(let i=Math.max(0,e.i0-W); i<e.i0; i++){ if(R.rows[i].status!==1) continue; const v=s.val[i]; if(v>hi)hi=v; if(v<lo)lo=v; }
+        const mins=Math.round(W*R.period);
+        if(hi>c.limHi) out.push(`Sinal precursor: antes da falha ${e.codigo} (${e.mensagem}) às ${e.inicio.slice(11,16)}, ${c.label.toLowerCase()} chegou a ${f1(hi)} ${c.unit} (limite ${c.limHi}) nos ${mins} min anteriores.`);
+        else if(c.limLo>0 && lo<c.limLo) out.push(`Sinal precursor: antes da falha ${e.codigo} (${e.mensagem}) às ${e.inicio.slice(11,16)}, ${c.label.toLowerCase()} caiu a ${f1(lo)} ${c.unit} (limite ${c.limLo}) nos ${mins} min anteriores.`);
+      }
+    });
+    const st=R.stats;
+    if(st.invalidas+st.picos>0) out.push(`Qualidade dos dados: ${st.invalidas} leituras inválidas (rompimento de fio/vazias) e ${st.picos} picos foram corrigidos por interpolação — verificar cabeamento/blindagem dos canais afetados.`);
+    return out;
+  }
+
+  /* =====================================================================
+     5) RELATÓRIO PARA DDS (texto pronto para reunião de início de turno)
+     ===================================================================== */
+  function buildDDS(R, cfg, meta={}){
+    const k=R.kpi, t=cfg.targets, first=R.rows[0], last=R.rows[R.rows.length-1];
+    const mark=(v,tg)=> v*100>=tg ? '✔' : '✖';
+    const L=[];
+    L.push('DDS — RESUMO DO TURNO');
+    L.push(`Célula: ${meta.cell||'Célula de produção (dados simulados)'}`);
+    L.push(`Período: ${first.ts.slice(0,16)} → ${last.ts.slice(0,16)}   (tempo planejado: ${f1(k.planned_min)} min)`);
+    L.push('');
+    L.push('INDICADORES');
+    L.push(`• Disponibilidade: ${pct(k.availability)} (meta ${t.disp}%) ${mark(k.availability,t.disp)}`);
+    L.push(`• Performance:     ${pct(k.performance)} (meta ${t.perf}%) ${mark(k.performance,t.perf)}`);
+    L.push(`• Qualidade:       ${pct(k.quality)} (meta ${t.qual}%) ${mark(k.quality,t.qual)}`);
+    L.push(`• OEE:             ${pct(k.oee)} (meta ${t.oee}%) ${mark(k.oee,t.oee)}`);
+    L.push(`• Produção: ${k.good} boas / ${k.scrap} refugo (${k.pieces} peças)  |  Ciclo médio: ${f1(k.avg_cycle_s)} s (ideal ${cfg.idealCycle} s)`);
+    L.push(`• Falhas: ${k.failures}  |  MTTR: ${f1(k.mttr_min)} min  |  MTBF: ${f1(k.mtbf_min)} min`);
+    L.push('');
+    L.push('PRINCIPAIS CAUSAS DE PARADA');
+    R.pareto.slice(0,3).forEach((p,i)=>L.push(`${i+1}. [${p.codigo||'s/ código'}] ${p.mensagem} — ${f1(p.minutos)} min em ${p.eventos} evento(s) (${pct(p.pct)} do total)`));
+    if(!R.pareto.length) L.push('Nenhuma parada não planejada registrada.');
+    L.push('');
+    L.push('PONTOS DE ATENÇÃO');
+    (R.insights.length?R.insights:['Sem desvios relevantes.']).forEach(s=>L.push('• '+s));
+    L.push('');
+    L.push('AÇÕES RECOMENDADAS PARA O PRÓXIMO TURNO');
+    R.pareto.slice(0,3).forEach(p=>L.push(`☐ ${p.mensagem}: ${p.acao}`));
+    L.push('');
+    L.push('Responsável: __________   Prazo: __________');
+    L.push('Gerado automaticamente por CLP-to-Cloud & OEE Monitor (projeto de estudo prático com apoio de IA; dados simulados).');
+    return L.join('\n');
+  }
+
+  /* =====================================================================
+     6) EXPORTAÇÃO CSV
+     ===================================================================== */
+  function toCSV(rows, cols, br){
+    const sep = br ? ';' : ',', re = new RegExp('['+sep+'"\\n]');
+    const f = v => { if(v==null) return ''; let s=String(v); if(br && typeof v==='number') s=s.replace('.',','); return re.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+    return (br?'\uFEFF':'') + [cols.join(sep), ...rows.map(r=>cols.map(c=>f(r[c])).join(sep))].join('\r\n');
+  }
+
+  /* =====================================================================
+     7) MOTOR SQL MINI (somente SELECT) — tokenizer + parser de expressões + executor
+        Subconjunto didático: sem JOIN/subconsulta. Suficiente para analisar leituras/paradas.
+     ===================================================================== */
+  const AGG = new Set(['COUNT','SUM','AVG','MIN','MAX']);
+  const RESERVED = new Set(['SELECT','FROM','WHERE','GROUP','ORDER','BY','HAVING','LIMIT','AS','AND','OR','NOT','LIKE','IN','IS','NULL','DISTINCT','BETWEEN','ASC','DESC']);
+  const isU = (t,u)=> t && t.t==='id' && t.v.toUpperCase()===u;
+  const isOp = (t,o)=> t && t.t==='op' && t.v===o;
+
+  function tokenize(s){
+    const out=[]; let i=0;
+    while(i<s.length){
+      const c=s[i];
+      if(/\s/.test(c)){i++;continue;}
+      if(c==="'"){ let j=i+1,v=''; while(j<s.length&&s[j]!=="'") v+=s[j++]; if(j>=s.length) throw new Error('String sem aspas de fechamento.'); out.push({t:'str',v}); i=j+1; continue; }
+      if(/[0-9]/.test(c)||(c==='.'&&/[0-9]/.test(s[i+1]||''))){ const m=/^[0-9]*\.?[0-9]+/.exec(s.slice(i)); out.push({t:'num',v:parseFloat(m[0])}); i+=m[0].length; continue; }
+      if(/[A-Za-z_\u00C0-\u00FF]/.test(c)){ const m=/^[A-Za-z_0-9\u00C0-\u00FF]+/.exec(s.slice(i)); out.push({t:'id',v:m[0]}); i+=m[0].length; continue; }
+      const two=s.slice(i,i+2);
+      if(['<=','>=','<>','!='].includes(two)){ out.push({t:'op',v:two}); i+=2; continue; }
+      if('=<>+-*/(),'.includes(c)){ out.push({t:'op',v:c}); i++; continue; }
+      if(c===';'){ i++; continue; }
+      throw new Error('Caractere inesperado: '+c);
+    }
+    return out;
+  }
+
+  function parseTokens(toks){
+    let p=0;
+    const peek=()=>toks[p], next=()=>toks[p++];
+    const expect=o=>{ if(!isOp(peek(),o)) throw new Error(`Esperava "${o}".`); next(); };
+    function parseOr(){ let l=parseAnd(); while(isU(peek(),'OR')){ next(); l={k:'bin',op:'OR',l,r:parseAnd()}; } return l; }
+    function parseAnd(){ let l=parseNot(); while(isU(peek(),'AND')){ next(); l={k:'bin',op:'AND',l,r:parseNot()}; } return l; }
+    function parseNot(){ if(isU(peek(),'NOT')){ next(); return {k:'not',e:parseNot()}; } return parseCmp(); }
+    function parseCmp(){
+      const l=parseAdd(), t=peek();
+      if(t && t.t==='op' && ['=','<','>','<=','>=','<>','!='].includes(t.v)){ next(); return {k:'bin',op:t.v,l,r:parseAdd()}; }
+      let neg=false;
+      if(isU(t,'NOT') && (isU(toks[p+1],'LIKE')||isU(toks[p+1],'IN')||isU(toks[p+1],'BETWEEN'))){ next(); neg=true; }
+      const w=n=>neg?{k:'not',e:n}:n;
+      if(isU(peek(),'LIKE')){ next(); return w({k:'like',l,r:parseAdd()}); }
+      if(isU(peek(),'BETWEEN')){ next(); const a=parseAdd(); if(!isU(peek(),'AND')) throw new Error('BETWEEN requer AND.'); next(); return w({k:'between',l,a,b:parseAdd()}); }
+      if(isU(peek(),'IN')){ next(); expect('('); const list=[parseOr()]; while(isOp(peek(),',')){ next(); list.push(parseOr()); } expect(')'); return w({k:'in',l,list}); }
+      if(isU(peek(),'IS')){ next(); let not=false; if(isU(peek(),'NOT')){ next(); not=true; } if(!isU(peek(),'NULL')) throw new Error('Esperava NULL após IS.'); next(); return {k:'isnull',e:l,not}; }
+      return l;
+    }
+    function parseAdd(){ let l=parseMul(); while(peek()&&peek().t==='op'&&(peek().v==='+'||peek().v==='-')){ const o=next().v; l={k:'bin',op:o,l,r:parseMul()}; } return l; }
+    function parseMul(){ let l=parseUn(); while(peek()&&peek().t==='op'&&(peek().v==='*'||peek().v==='/')){ const o=next().v; l={k:'bin',op:o,l,r:parseUn()}; } return l; }
+    function parseUn(){ if(isOp(peek(),'-')){ next(); return {k:'neg',e:parseUn()}; } return parsePrim(); }
+    function parsePrim(){
+      const t=next(); if(!t) throw new Error('Expressão incompleta.');
+      if(t.t==='num'||t.t==='str') return {k:'lit',v:t.v};
+      if(isOp(t,'*')) return {k:'star'};
+      if(isOp(t,'(')){ const e=parseOr(); expect(')'); return e; }
+      if(t.t==='id'){
+        const u=t.v.toUpperCase();
+        if(u==='NULL') return {k:'lit',v:null};
+        if(isOp(peek(),'(')){ next(); const args=[]; if(!isOp(peek(),')')){ args.push(parseOr()); while(isOp(peek(),',')){ next(); args.push(parseOr()); } } expect(')'); return {k:'fn',name:u,args}; }
+        return {k:'col',name:t.v};
+      }
+      throw new Error('Token inesperado: '+t.v);
+    }
+    const e=parseOr();
+    if(p<toks.length) throw new Error('Expressão inválida perto de: '+toks[p].v);
+    return e;
+  }
+
+  const hasAgg = n => !!n && ((n.k==='fn'&&AGG.has(n.name)) || ['l','r','e','a','b'].some(x=>n[x]&&hasAgg(n[x])) || (n.args||[]).some(hasAgg) || (n.list||[]).some(hasAgg));
+  const truthy = v => v===true || (v!==false && v!=null && v!==0 && v!=='');
+  const cmp = (a,b) => {
+    if(typeof a==='number' && typeof b==='string' && b.trim()!=='' && !isNaN(b)) b=+b;
+    if(typeof b==='number' && typeof a==='string' && a.trim()!=='' && !isNaN(a)) a=+a;
+    if(typeof a==='number' && typeof b==='number') return a-b;
+    const x=String(a).toLowerCase(), y=String(b).toLowerCase(); return x<y?-1:x>y?1:0;
+  };
+
+  let CTX = {cols:[]};
+  function ev(n,row,grp){
+    switch(n.k){
+      case 'lit': return n.v;
+      case 'star': return 1;
+      case 'col': { const k=CTX.cols.find(c=>c.toLowerCase()===n.name.toLowerCase()); if(!k) throw new Error('Coluna desconhecida: '+n.name); return row?row[k]:null; }
+      case 'neg': { const v=ev(n.e,row,grp); return v==null?null:-v; }
+      case 'not': return !truthy(ev(n.e,row,grp));
+      case 'isnull': { const v=ev(n.e,row,grp); return n.not ? v!=null : v==null; }
+      case 'like': { const a=ev(n.l,row,grp), b=ev(n.r,row,grp); if(a==null||b==null) return false;
+        const re=new RegExp('^'+String(b).replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/%/g,'.*').replace(/_/g,'.')+'$','i'); return re.test(String(a)); }
+      case 'in': { const a=ev(n.l,row,grp); if(a==null) return false; return n.list.some(x=>cmp(a,ev(x,row,grp))===0); }
+      case 'between': { const a=ev(n.l,row,grp); if(a==null) return false; return cmp(a,ev(n.a,row,grp))>=0 && cmp(a,ev(n.b,row,grp))<=0; }
+      case 'bin': {
+        if(n.op==='AND') return truthy(ev(n.l,row,grp)) && truthy(ev(n.r,row,grp));
+        if(n.op==='OR')  return truthy(ev(n.l,row,grp)) || truthy(ev(n.r,row,grp));
+        const a=ev(n.l,row,grp), b=ev(n.r,row,grp);
+        if(['=','<','>','<=','>=','<>','!='].includes(n.op)){
+          if(a==null||b==null) return false; const c=cmp(a,b);
+          return n.op==='='?c===0 : (n.op==='<>'||n.op==='!=')?c!==0 : n.op==='<'?c<0 : n.op==='>'?c>0 : n.op==='<='?c<=0 : c>=0;
+        }
+        if(a==null||b==null) return null;
+        if(n.op==='+') return (typeof a==='string'||typeof b==='string') ? String(a)+String(b) : a+b;
+        if(n.op==='-') return a-b; if(n.op==='*') return a*b; if(n.op==='/') return b===0?null:a/b;
+        return null;
+      }
+      case 'fn': {
+        if(AGG.has(n.name)){
+          if(!grp) throw new Error(`${n.name}() não pode ser usada no WHERE (use HAVING).`);
+          if(n.name==='COUNT' && n.args[0] && n.args[0].k==='star') return grp.length;
+          const vals=grp.map(r=>ev(n.args[0],r,null)).filter(v=>v!=null && !(typeof v==='number'&&isNaN(v)));
+          if(n.name==='COUNT') return vals.length;
+          if(!vals.length) return null;
+          if(n.name==='SUM') return vals.reduce((s,v)=>s+v,0);
+          if(n.name==='AVG') return vals.reduce((s,v)=>s+v,0)/vals.length;
+          if(n.name==='MIN') return vals.reduce((m,v)=>cmp(v,m)<0?v:m);
+          return vals.reduce((m,v)=>cmp(v,m)>0?v:m);
+        }
+        const a=n.args.map(x=>ev(x,row,grp));
+        switch(n.name){
+          case 'ROUND': return a[0]==null?null:Math.round(a[0]*10**(a[1]||0))/10**(a[1]||0);
+          case 'ABS': return a[0]==null?null:Math.abs(a[0]);
+          case 'UPPER': return a[0]==null?null:String(a[0]).toUpperCase();
+          case 'LOWER': return a[0]==null?null:String(a[0]).toLowerCase();
+          case 'LENGTH': return a[0]==null?null:String(a[0]).length;
+          case 'COALESCE': return a.find(v=>v!=null) ?? null;
+        }
+        throw new Error('Função não suportada: '+n.name);
+      }
+    }
+    throw new Error('Expressão não suportada.');
+  }
+
+  function splitTop(toks){
+    const parts=[[]]; let d=0;
+    toks.forEach(t=>{ if(t.t==='op'){ if(t.v==='(')d++; else if(t.v===')')d--; if(t.v===','&&d===0){ parts.push([]); return; } } parts[parts.length-1].push(t); });
+    return parts;
+  }
+
+  function sqlRun(sql, tables){
+    const toks=tokenize(sql);
+    if(!toks.length) throw new Error('Digite uma consulta SELECT.');
+    if(!isU(toks[0],'SELECT')) throw new Error('Apenas consultas SELECT são suportadas (somente leitura).');
+    let depth=0; const pos={};
+    toks.forEach((t,i)=>{
+      if(t.t==='op'){ if(t.v==='(')depth++; else if(t.v===')')depth--; return; }
+      if(depth!==0||t.t!=='id') return;
+      const u=t.v.toUpperCase();
+      if(['SELECT','FROM','WHERE','HAVING','LIMIT'].includes(u) && !(u in pos)) pos[u]=i;
+      else if((u==='GROUP'||u==='ORDER') && isU(toks[i+1],'BY') && !(u in pos)) pos[u]=i;
+    });
+    if(!('FROM' in pos)) throw new Error('Faltou a cláusula FROM.');
+    const order=Object.entries(pos).sort((a,b)=>a[1]-b[1]);
+    const clause=name=>{ const k=order.findIndex(o=>o[0]===name); if(k<0) return null; const s=order[k][1]+((name==='GROUP'||name==='ORDER')?2:1); const e=k+1<order.length?order[k+1][1]:toks.length; return toks.slice(s,e); };
+
+    const fromT=clause('FROM'); if(!fromT.length) throw new Error('Informe a tabela após FROM.');
+    const tname=Object.keys(tables).find(t=>t.toLowerCase()===String(fromT[0].v).toLowerCase());
+    if(!tname) throw new Error(`Tabela "${fromT[0].v}" não existe. Disponíveis: ${Object.keys(tables).join(', ')}.`);
+    const table=tables[tname];
+    CTX={cols: table.length?Object.keys(table[0]):[]};
+
+    let selT=clause('SELECT'), distinct=false;
+    if(isU(selT[0],'DISTINCT')){ distinct=true; selT=selT.slice(1); }
+    const items=[];
+    splitTop(selT).forEach(part=>{
+      if(!part.length) throw new Error('Item vazio na lista SELECT.');
+      let alias=null, et=part; const L=part.length;
+      if(L>=3 && isU(part[L-2],'AS')){ alias=part[L-1].v; et=part.slice(0,L-2); }
+      else if(L>=2 && part[L-1].t==='id' && !RESERVED.has(part[L-1].v.toUpperCase()) && (part[L-2].t!=='op'||part[L-2].v===')')){ alias=part[L-1].v; et=part.slice(0,L-1); }
+      const expr=parseTokens(et);
+      const name=alias || (expr.k==='col'?expr.name : et.map(t=>t.t==='str'?`'${t.v}'`:t.v).join(''));
+      items.push({expr,name});
+    });
+
+    const whT=clause('WHERE'); let rows=table;
+    if(whT){ const w=parseTokens(whT); rows=rows.filter(r=>truthy(ev(w,r,null))); }
+
+    const gbT=clause('GROUP'), hvT=clause('HAVING');
+    const aggMode=items.some(i=>hasAgg(i.expr))||!!gbT||!!hvT;
+    let groups;
+    if(gbT){
+      const gx=splitTop(gbT).map(parseTokens), m=new Map();
+      rows.forEach(r=>{ const k=JSON.stringify(gx.map(e=>ev(e,r,null))); if(!m.has(k)) m.set(k,[]); m.get(k).push(r); });
+      groups=[...m.values()];
+    } else groups = aggMode ? [rows] : rows.map(r=>[r]);
+
+    const columns=[];
+    let out=groups.map(g=>{
+      const first=g[0]||null, o={};
+      items.forEach(it=>{
+        if(it.expr.k==='star'){ CTX.cols.forEach(c=>{ o[c]=first?first[c]:null; }); }
+        else o[it.name]=ev(it.expr,first,g);
+      });
+      return {o,first,g};
+    });
+    items.forEach(it=>{ if(it.expr.k==='star') CTX.cols.forEach(c=>columns.push(c)); else columns.push(it.name); });
+    if(hvT){ const h=parseTokens(hvT); out=out.filter(x=>truthy(ev(h,x.first,x.g))); }
+
+    const obT=clause('ORDER');
+    if(obT){
+      const keys=splitTop(obT).map(part=>{ let desc=false; if(isU(part[part.length-1],'DESC')){desc=true;part=part.slice(0,-1);} else if(isU(part[part.length-1],'ASC')) part=part.slice(0,-1); return {expr:parseTokens(part),desc}; });
+      const val=(x,k)=>{ if(k.expr.k==='col'){ const a=columns.find(c=>c.toLowerCase()===k.expr.name.toLowerCase()); if(a!==undefined) return x.o[a]; } return ev(k.expr,x.first,x.g); };
+      out.sort((a,b)=>{ for(const k of keys){ const va=val(a,k), vb=val(b,k); if(va==null&&vb==null) continue; if(va==null) return 1; if(vb==null) return -1; const c=cmp(va,vb); if(c) return k.desc?-c:c; } return 0; });
+    }
+    let result=out.map(x=>x.o);
+    if(distinct){ const seen=new Set(); result=result.filter(r=>{ const k=JSON.stringify(r); if(seen.has(k)) return false; seen.add(k); return true; }); }
+    const lmT=clause('LIMIT'); if(lmT){ const n=parseInt(lmT[0].v,10); if(!(n>=0)) throw new Error('LIMIT inválido.'); result=result.slice(0,n); }
+    return {columns, rows:result};
+  }
+
+  return {RAW_FS, STATUS_NAMES, DEFAULT_CFG, DEFAULT_DICT, clone, generateSimCSV, parseCSV, process, buildDDS, toCSV, sqlRun, pct, f1};
+})();
+</script>
+
+<!-- =====================================================================
+     UI — renderização, gráficos (canvas) e eventos
+     ===================================================================== -->
+<script id="ui">
+(() => {
+  const E = ENGINE, $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const STATE = {raw:null, cfg:E.clone(E.DEFAULT_CFG), dict:E.clone(E.DEFAULT_DICT), result:null, source:'', lastSql:null};
+  const C = {tx:'#e6edf3', mut:'#8fa3ba', line:'#263a52', acc:'#38bdf8', ok:'#34d399', bad:'#f87171', warn:'#fbbf24', org:'#fb923c', gray:'#64748b'};
+  const ST_COLOR = {1:C.ok, 2:C.bad, 3:C.warn, 4:C.org, 5:C.gray};
+
+  /* ---------- utilitários de UI ---------- */
+  let toastT;
+  function toast(msg, err){ const t=$('#toast'); t.textContent=msg; t.className=err?'err':''; t.style.display='block'; clearTimeout(toastT); toastT=setTimeout(()=>t.style.display='none', err?9000:4500); }
+  function download(name, text, mime='text/csv;charset=utf-8'){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:mime})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
+  const fmtNum = v => v==null ? '—' : (typeof v==='number' && !Number.isInteger(v)) ? v.toFixed(2).replace(/\.?0+$/,'') : v;
+  function tableHTML(cols, rows, rowCls){ return `<thead><tr>${cols.map(c=>`<th>${esc(c.h||c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr class="${rowCls?rowCls(r):''}">${cols.map(c=>{const k=c.k||c; return `<td>${esc(fmtNum(r[k]))}</td>`;}).join('')}</tr>`).join('')}</tbody>`; }
+
+  function showTab(name){
+    $$('#nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===name));
+    $$('.tab').forEach(s=>s.classList.toggle('active', s.id==='tab-'+name));
+    if(name==='overview' && STATE.result) drawCharts();
+  }
+
+  /* ---------- carga de dados ---------- */
+  function loadCSVText(text, label){
+    try{
+      const p = E.parseCSV(text);
+      STATE.raw = p.rows; STATE.source = label;
+      reprocess();
+      toast(`${p.rows.length} amostras carregadas de "${label}".` + (p.warnings.length ? '\nAvisos:\n• '+p.warnings.join('\n• ') : ''));
+    }catch(err){ toast('Erro ao ler o CSV: '+err.message, true); }
+  }
+  function reprocess(){
+    if(!STATE.raw) return;
+    try{
+      STATE.result = E.process(STATE.raw, STATE.cfg, STATE.dict);
+      document.body.classList.remove('nodata');
+      $('#src').textContent = `fonte: ${STATE.source} · ${STATE.result.rows.length} amostras de ${STATE.result.period} min`;
+      renderAll();
+    }catch(err){ toast('Erro no processamento: '+err.message, true); console.error(err); }
+  }
+
+  /* ---------- render geral ---------- */
+  function renderAll(){
+    renderKPIs(); renderStops(); renderData(); renderDDS(); renderSqlSchema();
+    if($('#tab-overview').classList.contains('active')) drawCharts();
+  }
+
+  function cls(v,t){ return v*100>=t ? 'ok' : v*100>=t*0.9 ? 'warn' : 'bad'; }
+  function renderKPIs(){
+    const k=STATE.result.kpi, t=STATE.cfg.targets, P=E.pct, f=E.f1;
+    const card=(h,v,s,c='')=>`<div class="card"><h3>${h}</h3><div class="big ${c}">${v}</div><div class="note">${s}</div></div>`;
+    $('#kpis').innerHTML =
+      card('OEE',P(k.oee),`meta ${t.oee}%`,cls(k.oee,t.oee)) +
+      card('Disponibilidade',P(k.availability),`meta ${t.disp}% · ${f(k.run_min)} de ${f(k.planned_min)} min`,cls(k.availability,t.disp)) +
+      card('Performance',P(k.performance),`meta ${t.perf}% · ciclo ${f(k.avg_cycle_s)} s`,cls(k.performance,t.perf)) +
+      card('Qualidade',P(k.quality),`meta ${t.qual}% · ${k.scrap} refugos`,cls(k.quality,t.qual)) +
+      card('MTTR',f(k.mttr_min)+' min',`${k.failures} falha(s) no turno`) +
+      card('MTBF',f(k.mtbf_min)+' min','tempo médio entre falhas') +
+      card('Peças boas',k.good,`de ${k.pieces} produzidas`) +
+      card('Parado',f(k.downtime_min)+' min',`${k.stops} parada(s) não planejada(s)`);
+    const bar=(l,v,tg,color)=>`<div class="bar"><span>${l}</span><div class="track"><div class="fill" style="width:${Math.min(100,v*100||0)}%;background:${color}"></div><div class="tick" style="left:${tg}%"></div></div><b>${P(v)}</b></div>`;
+    const colr=(v,tg)=>({ok:C.ok,warn:C.warn,bad:C.bad})[cls(v,tg)];
+    $('#oeebars').innerHTML = bar('Disponib.',k.availability,t.disp,colr(k.availability,t.disp)) + bar('Performance',k.performance,t.perf,colr(k.performance,t.perf)) + bar('Qualidade',k.quality,t.qual,colr(k.quality,t.qual)) + bar('OEE',k.oee,t.oee,colr(k.oee,t.oee));
+    $('#lossnote').textContent = 'OEE = Disponibilidade × Performance × Qualidade. Performance limitada a 100%.';
+    $('#losstable').innerHTML = `<table><tbody>
+      <tr><td>Tempo planejado</td><td><b>${f(k.planned_min)}</b></td></tr>
+      <tr><td>− Perda por paradas (disponibilidade)</td><td class="bad">${f(k.downtime_min)}</td></tr>
+      <tr><td>− Perda de velocidade (performance)</td><td class="warn">${f(k.perf_loss_min)}</td></tr>
+      <tr><td>− Perda por refugo (qualidade)</td><td class="warn">${f(k.qual_loss_min)}</td></tr>
+      <tr><td><b>= Tempo totalmente produtivo</b></td><td class="ok"><b>${f(k.productive_min)}</b></td></tr></tbody></table>`;
+  }
+
+  /* ---------- gráficos em canvas ---------- */
+  function prep(cv,h){ const dpr=window.devicePixelRatio||1, w=cv.parentElement.clientWidth-28; cv.style.width=w+'px'; cv.style.height=h+'px'; cv.width=w*dpr; cv.height=h*dpr; const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,w,h); c.font='11px system-ui,sans-serif'; return {c,w,h}; }
+  const minmax = a => { let lo=Infinity,hi=-Infinity; for(const v of a) if(Number.isFinite(v)){ if(v<lo)lo=v; if(v>hi)hi=v; } return [lo,hi]; };
+
+  function drawCharts(){ if(!STATE.result) return; drawTimeline(); drawTrend(); drawPareto(); drawHourly(); }
+
+  function drawTimeline(){
+    const R=STATE.result, n=R.rows.length, {c,w,h}=prep($('#cv-tl'),50), L=4, pw=w-8;
+    R.rows.forEach((r,i)=>{ c.fillStyle=ST_COLOR[r.status]; c.fillRect(L+i/n*pw,6,Math.max(1,pw/n+0.5),26); });
+    c.fillStyle=C.mut; c.textAlign='left';
+    const step=Math.max(1,Math.round(60/R.period));
+    for(let i=0;i<n;i+=step){ const x=L+i/n*pw; c.fillRect(x,34,1,4); c.fillText(R.rows[i].ts.slice(11,16),x+2,47); }
+  }
+
+  function drawTrend(){
+    const R=STATE.result, key=$('#chsel').value, s=R.series[key], ch=STATE.cfg.channels[key], n=R.rows.length;
+    const {c,w,h}=prep($('#cv-trend'),280), L=46, Rr=10, T=10, B=24, pw=w-L-Rr, ph=h-T-B;
+    if(s.absent){ c.fillStyle=C.mut; c.fillText('Canal ausente no CSV.',L,40); return; }
+    let [lo,hi]=minmax(s.val); lo=Math.min(lo, ch.limLo>0?ch.limLo:lo); hi=Math.max(hi,ch.limHi);
+    const pd=(hi-lo)*0.1||1; lo-=pd; hi+=pd;
+    const X=i=>L+(n<=1?0:i/(n-1)*pw), Y=v=>T+ph-(v-lo)/(hi-lo)*ph, clampY=v=>Math.max(T,Math.min(T+ph,Y(v)));
+    R.events.forEach(e=>{ c.fillStyle=e.status===2?'rgba(248,113,113,.2)':e.status===5?'rgba(143,163,186,.15)':'rgba(251,191,36,.17)'; c.fillRect(X(e.i0),T,Math.max(2,X(e.i1+1)-X(e.i0)),ph); });
+    c.strokeStyle=C.line; c.fillStyle=C.mut; c.textAlign='right'; c.lineWidth=1;
+    for(let i=0;i<=4;i++){ const v=lo+(hi-lo)*i/4, y=Y(v); c.beginPath(); c.moveTo(L,y); c.lineTo(L+pw,y); c.stroke(); c.fillText(v.toFixed(ch.dec>1?1:0),L-5,y+3); }
+    c.setLineDash([5,4]); c.lineWidth=1.2;
+    [[ch.limHi,C.bad],[ch.limLo>0?ch.limLo:null,C.warn]].forEach(([v,col])=>{ if(v==null) return; c.strokeStyle=col; c.beginPath(); c.moveTo(L,Y(v)); c.lineTo(L+pw,Y(v)); c.stroke(); });
+    c.setLineDash([]);
+    // bruto escalonado (cinza)
+    c.strokeStyle='rgba(143,163,186,.55)'; c.lineWidth=1; c.beginPath(); let pen=false;
+    s.eng.forEach((v,i)=>{ if(!Number.isFinite(v)){pen=false;return;} const y=clampY(v); pen?c.lineTo(X(i),y):c.moveTo(X(i),y); pen=true; }); c.stroke();
+    // tratado (azul)
+    c.strokeStyle=C.acc; c.lineWidth=1.8; c.beginPath(); s.val.forEach((v,i)=>{ const y=clampY(v); i?c.lineTo(X(i),y):c.moveTo(X(i),y); }); c.stroke();
+    // leituras corrigidas
+    c.fillStyle=C.bad; s.flag.forEach((f,i)=>{ if(f==='INVALIDO'||f==='PICO'){ c.beginPath(); c.arc(X(i),clampY(s.val[i]),3,0,7); c.fill(); } });
+    c.fillStyle=C.mut; c.textAlign='left'; const step=Math.max(1,Math.round(60/R.period));
+    for(let i=0;i<n;i+=step) c.fillText(R.rows[i].ts.slice(11,16),X(i),h-8);
+    c.textAlign='right'; c.fillText(`${ch.label} (${ch.unit})`,L+pw,T+10);
+    const cv=$('#cv-trend'); cv.onmousemove=ev=>{ const r=cv.getBoundingClientRect(), i=Math.max(0,Math.min(n-1,Math.round((ev.clientX-r.left-L)/pw*(n-1)))), row=R.rows[i];
+      const raw={temp:row.temp_raw,press:row.pressao_raw,curr:row.corrente_raw}[key], v={temp:row.temp_c,press:row.pressao_bar,curr:row.corrente_a}[key];
+      $('#trend-info').textContent=`${row.ts} · ${ch.label}: ${v} ${ch.unit} (bruto ${raw??'vazio'}) · ${row.status_nome}${row.alarme?' · alarme '+row.alarme+' '+row.alarme_msg:''} · dado: ${row.flag_dados}`; };
+  }
+
+  function drawPareto(){
+    const P=STATE.result.pareto.slice(0,8), rowH=30, {c,w,h}=prep($('#cv-pareto'),Math.max(80,P.length*rowH+16));
+    if(!P.length){ c.fillStyle=C.mut; c.fillText('Sem paradas não planejadas.',8,30); return; }
+    const LW=Math.min(210,w*0.42), pw=w-LW-90, max=P[0].minutos;
+    P.forEach((p,i)=>{ const y=8+i*rowH; c.fillStyle=C.tx; c.textAlign='left'; let t=`${p.codigo||'—'} · ${p.mensagem}`; while(c.measureText(t).width>LW-8 && t.length>4) t=t.slice(0,-2); if(t!==`${p.codigo||'—'} · ${p.mensagem}`) t+='…'; c.fillText(t,0,y+15);
+      c.fillStyle=i===0?C.bad:C.acc; c.fillRect(LW,y+3,Math.max(2,p.minutos/max*pw),16);
+      c.fillStyle=C.mut; c.fillText(`${E.f1(p.minutos)} min · ${(p.acum*100).toFixed(0)}% acum.`,LW+p.minutos/max*pw+6,y+15); });
+  }
+
+  function drawHourly(){
+    const H=STATE.result.hourly, {c,w,h}=prep($('#cv-hour'),230), L=34, B=22, T=16, pw=w-L-6, ph=h-T-B;
+    const max=Math.max(1,...H.map(x=>x.boas+x.refugo)), bw=pw/H.length;
+    c.fillStyle=C.mut; c.textAlign='right'; c.fillText(max,L-4,T+4); c.fillText(0,L-4,T+ph);
+    H.forEach((x,i)=>{ const bh=x.boas/max*ph, sh=x.refugo/max*ph, X=L+i*bw+bw*0.15;
+      c.fillStyle=C.ok; c.fillRect(X,T+ph-bh,bw*0.7,bh); c.fillStyle=C.bad; c.fillRect(X,T+ph-bh-sh,bw*0.7,sh);
+      c.fillStyle=C.mut; c.textAlign='center'; c.fillText(String(x.hora).padStart(2,'0')+'h',X+bw*0.35,h-6); c.fillText(x.boas+x.refugo,X+bw*0.35,T+ph-bh-sh-4); });
+  }
+
+  /* ---------- paradas e dados ---------- */
+  function renderStops(){
+    const R=STATE.result, only=$('#onlyUnplanned').checked;
+    const ev=R.events.filter(e=>!only||e.tipo==='NAO_PLANEJADA');
+    $('#stopsTable').innerHTML = tableHTML([{h:'#',k:'id'},{h:'Início',k:'inicio'},{h:'Fim',k:'fim'},{h:'Min',k:'duracao_min'},{h:'Código',k:'codigo'},{h:'Mensagem',k:'mensagem'},{h:'Categoria',k:'categoria'},{h:'Causa provável',k:'causa'},{h:'Ação recomendada (manutenção)',k:'acao'}], ev, r=>r.status===2?'fault':'');
+    $('#paretoTable').innerHTML = tableHTML([{h:'Rank',k:'rank'},{h:'Código',k:'codigo'},{h:'Causa',k:'mensagem'},{h:'Categoria',k:'categoria'},{h:'Eventos',k:'eventos'},{h:'Minutos',k:'minutos'},{h:'%',k:'p'},{h:'% acum.',k:'a'}], R.pareto.map((p,i)=>({...p,rank:i+1,p:(p.pct*100).toFixed(1)+'%',a:(p.acum*100).toFixed(1)+'%'})));
+  }
+
+  function sclFor(key){
+    const ch=STATE.cfg.channels[key], U=key.toUpperCase(), cf=STATE.cfg, d=v=>Number(v).toFixed(1);
+    return `// ${ch.label} (${ch.unit})\n#${key}_norm  := NORM_X(MIN := 0, VALUE := "AI_${U}_RAW", MAX := 27648);\n#${key}_eng   := SCALE_X(MIN := ${d(ch.lo)}, VALUE := #${key}_norm, MAX := ${d(ch.hi)});   // ${ch.unit}\n#${key}_fault := "AI_${U}_RAW" < ${cf.rawMinValid} OR "AI_${U}_RAW" > ${cf.rawMaxValid};   // rompimento de fio / fora de faixa\n#${key}_alarm := #${key}_eng > ${d(ch.limHi)}${ch.limLo>0?` OR #${key}_eng < ${d(ch.limLo)}`:''};`;
+  }
+  function renderData(){
+    const R=STATE.result, s=R.stats, card=(h,v,n)=>`<div class="card"><h3>${h}</h3><div class="big">${v}</div><div class="note">${n}</div></div>`;
+    $('#cleanStats').innerHTML = card('Amostras',s.linhas,`período ${s.periodo_min} min`) + card('Leituras inválidas',s.invalidas,'32767 / −32768 / vazias (soma dos canais)') + card('Picos filtrados',s.picos,`desvio > ${STATE.cfg.spikePct}% da faixa`) + card('Sobrefaixa',s.sobrefaixa,'27648…32511 mantidas e sinalizadas') + card('Linhas com anomalia',s.linhasAnomalas,'sinalizadas em flag_dados') + card('Status desconhecido',s.statusDesconhecido,'tratado como falha');
+    $('#scl').textContent = ['temp','press','curr'].map(sclFor).join('\n\n');
+    const anom=$('#onlyAnom').checked, all=R.rows.filter(r=>!anom||r.flag_dados!=='OK'), shown=all.slice(0,400);
+    const cols=['ts','temp_raw','temp_c','pressao_raw','pressao_bar','corrente_raw','corrente_a','status_nome','alarme','alarme_msg','flag_dados','ciclo_s','boas','refugo'];
+    $('#dataTable').innerHTML = tableHTML(cols, shown, r=>r.flag_dados!=='OK'?'flag':r.status===2?'fault':'');
+    $('#dataNote').textContent = `Mostrando ${shown.length} de ${all.length} linhas${all.length>shown.length?' (exporte o CSV para ver tudo)':''}.`;
+  }
+
+  /* ---------- DDS ---------- */
+  function renderDDS(){ $('#dds').textContent = E.buildDDS(STATE.result, STATE.cfg); }
+
+  /* ---------- SQL ---------- */
+  const EXAMPLES = [
+    ['Top causas de parada (min)',"SELECT alarme, alarme_msg, COUNT(*) AS minutos\nFROM leituras\nWHERE status <> 1 AND status <> 5\nGROUP BY alarme, alarme_msg\nORDER BY minutos DESC"],
+    ['Paradas por categoria',"SELECT categoria, COUNT(*) AS eventos, ROUND(SUM(duracao_min),1) AS total_min\nFROM paradas\nWHERE tipo = 'NAO_PLANEJADA'\nGROUP BY categoria\nORDER BY total_min DESC"],
+    ['Temperatura por hora',"SELECT hora, ROUND(AVG(temp_c),1) AS temp_media, MAX(temp_c) AS temp_max, MAX(corrente_a) AS corrente_max\nFROM leituras\nGROUP BY hora\nORDER BY hora"],
+    ['Refugo por hora',"SELECT hora, SUM(boas) AS boas, SUM(refugo) AS refugo,\n  ROUND(SUM(refugo)*100.0/(SUM(boas)+SUM(refugo)),2) AS pct_refugo\nFROM leituras\nGROUP BY hora\nORDER BY hora"],
+    ['Temperatura acima do limite',"SELECT ts, temp_c, status_nome, alarme_msg\nFROM leituras\nWHERE temp_c > 85\nORDER BY ts"],
+    ['Paradas longas (≥10 min)',"SELECT inicio, duracao_min, codigo, mensagem, acao_recomendada\nFROM paradas\nWHERE duracao_min >= 10\nORDER BY duracao_min DESC"],
+    ['Qualidade dos dados',"SELECT flag_dados, COUNT(*) AS linhas\nFROM leituras\nGROUP BY flag_dados\nORDER BY linhas DESC"]
+  ];
+  function renderSqlSchema(){
+    const T=STATE.result.tables;
+    $('#schema').innerHTML = Object.entries(T).map(([n,r])=>`<b>${n}</b> (${r.length} linhas): <span class="mono">${r.length?Object.keys(r[0]).join(', '):'—'}</span>`).join('<br>');
+    if(!$('#sql').value){ $('#sql').value=EXAMPLES[0][1]; runSql(); }
+  }
+  function runSql(){
+    try{
+      const t0=performance.now(), r=E.sqlRun($('#sql').value, STATE.result.tables);
+      STATE.lastSql=r;
+      $('#sqlMsg').className='note'; $('#sqlMsg').textContent=`${r.rows.length} linha(s) · ${(performance.now()-t0).toFixed(1)} ms`;
+      $('#sqlOut').innerHTML=tableHTML(r.columns, r.rows.slice(0,500).map(x=>x));
+    }catch(err){ $('#sqlMsg').className='note bad'; $('#sqlMsg').textContent='Erro SQL: '+err.message; $('#sqlOut').innerHTML=''; }
+  }
+
+  /* ---------- configuração ---------- */
+  function getPath(o,p){ return p.split('.').reduce((a,k)=>a[k],o); }
+  function setPath(o,p,v){ const ks=p.split('.'), l=ks.pop(); ks.reduce((a,k)=>a[k],o)[l]=v; }
+  function buildConfig(){
+    const ch=STATE.cfg.channels;
+    $('#cfgChannels').innerHTML = `<table><thead><tr><th>Canal</th><th>Nome</th><th>Unidade</th><th>Mín (0)</th><th>Máx (27648)</th><th>Limite baixo</th><th>Limite alto</th></tr></thead><tbody>` +
+      Object.keys(ch).map(k=>`<tr><td><b>${k}</b></td>${['label','unit','lo','hi','limLo','limHi'].map(f=>`<td><input data-path="channels.${k}.${f}" type="${f==='label'||f==='unit'?'text':'number'}" step="any" value="${esc(ch[k][f])}" style="width:${f==='label'?'190px':'90px'}"></td>`).join('')}</tr>`).join('') + '</tbody></table>';
+    const g=[['idealCycle','Ciclo ideal (s/peça)'],['spikePct','Limiar de pico (% da faixa)'],['smooth','Janela de suavização (amostras)'],['rawMinValid','Bruto mínimo válido'],['rawMaxValid','Bruto máximo válido'],['targets.disp','Meta disponibilidade (%)'],['targets.perf','Meta performance (%)'],['targets.qual','Meta qualidade (%)'],['targets.oee','Meta OEE (%)']];
+    $('#cfgGlobal').innerHTML = g.map(([p,l])=>`<label>${l}<input data-path="${p}" type="number" step="any" value="${getPath(STATE.cfg,p)}"></label>`).join('');
+    $('#dict').value = JSON.stringify(STATE.dict,null,2);
+    $$('[data-path]').forEach(inp=>inp.onchange=()=>{
+      let v = inp.type==='number' ? parseFloat(inp.value) : inp.value;
+      if(inp.type==='number' && !Number.isFinite(v)){ toast('Valor numérico inválido.',true); return; }
+      if(inp.dataset.path==='smooth'){ v=Math.max(1,Math.round(v)); if(v%2===0) v++; inp.value=v; }
+      setPath(STATE.cfg, inp.dataset.path, v);
+      $('#chsel').innerHTML = Object.entries(STATE.cfg.channels).map(([k,c])=>`<option value="${k}">${esc(c.label)} (${esc(c.unit)})</option>`).join('');
+      reprocess();
+    });
+    $('#chsel').innerHTML = Object.entries(STATE.cfg.channels).map(([k,c])=>`<option value="${k}">${esc(c.label)} (${esc(c.unit)})</option>`).join('');
+  }
+
+  /* ---------- eventos ---------- */
+  $('#nav').onclick = e => { const b=e.target.closest('button'); if(b) showTab(b.dataset.tab); };
+  $('#btnSim').onclick = () => loadCSVText(E.generateSimCSV(42), 'simulação de linha industrial');
+  $('#btnSample').onclick = () => { download('linha_simulada_clp.csv', E.generateSimCSV(42)); toast('CSV de exemplo baixado. Edite-o e envie de volta para testar dados externos.'); };
+  $('#file').onchange = async e => { const f=e.target.files[0]; if(!f) return; loadCSVText(await f.text(), f.name); e.target.value=''; };
+  const drop=$('#drop');
+  ['dragenter','dragover'].forEach(t=>window.addEventListener(t,e=>{ e.preventDefault(); drop&&drop.classList.add('over'); }));
+  ['dragleave','drop'].forEach(t=>window.addEventListener(t,e=>{ e.preventDefault(); drop&&drop.classList.remove('over'); }));
+  window.addEventListener('drop', async e => { const f=e.dataTransfer.files[0]; if(f) loadCSVText(await f.text(), f.name); });
+  window.addEventListener('resize', () => { if($('#tab-overview').classList.contains('active')) drawCharts(); });
+  $('#chsel').onchange = () => STATE.result && drawTrend();
+  $('#onlyUnplanned').onchange = () => STATE.result && renderStops();
+  $('#onlyAnom').onchange = () => STATE.result && renderData();
+  $('#runSql').onclick = runSql;
+  $('#sql').onkeydown = e => { if((e.ctrlKey||e.metaKey) && e.key==='Enter'){ e.preventDefault(); runSql(); } };
+  $('#sqlChips').innerHTML = EXAMPLES.map((x,i)=>`<span class="chip" data-i="${i}">${esc(x[0])}</span>`).join('');
+  $('#sqlChips').onclick = e => { const c=e.target.closest('.chip'); if(c){ $('#sql').value=EXAMPLES[c.dataset.i][1]; runSql(); } };
+  $('#expSql').onclick = () => { if(STATE.lastSql) download('consulta_sql.csv', E.toCSV(STATE.lastSql.rows, STATE.lastSql.columns, $('#brFmt').checked)); };
+  const br = () => $('#brFmt').checked;
+  $('#expStops').onclick = () => download('paradas.csv', E.toCSV(STATE.result.tables.paradas, Object.keys(STATE.result.tables.paradas[0]||{id:1}), br()));
+  $('#expData').onclick = () => download('dados_tratados.csv', E.toCSV(STATE.result.rows, Object.keys(STATE.result.rows[0]), br()));
+  $('#expKpi').onclick = () => { const k=STATE.result.kpi; const rows=Object.entries(k).map(([indicador,valor])=>({indicador,valor:Number.isFinite(valor)?+valor.toFixed(4):valor})); download('kpis_turno.csv', E.toCSV(rows,['indicador','valor'],br())); };
+  $('#copyDds').onclick = async () => { try{ await navigator.clipboard.writeText($('#dds').innerText); toast('Resumo copiado para a área de transferência.'); }catch{ toast('Não foi possível copiar automaticamente; selecione o texto e use Ctrl+C.',true); } };
+  $('#dlDds').onclick = () => download('dds_resumo_turno.txt', $('#dds').innerText, 'text/plain;charset=utf-8');
+  $('#printDds').onclick = () => { showTab('dds'); $('#tab-dds').classList.add('print-on'); window.print(); setTimeout(()=>$('#tab-dds').classList.remove('print-on'),500); };
+  $('#applyDict').onclick = () => { try{ const d=JSON.parse($('#dict').value); if(typeof d!=='object'||Array.isArray(d)) throw new Error('O JSON deve ser um objeto {código:{...}}.'); STATE.dict=d; reprocess(); toast('Dicionário aplicado.'); }catch(err){ toast('JSON inválido: '+err.message,true); } };
+  $('#resetCfg').onclick = () => { STATE.cfg=E.clone(E.DEFAULT_CFG); STATE.dict=E.clone(E.DEFAULT_DICT); buildConfig(); reprocess(); toast('Configuração restaurada.'); };
+
+  buildConfig();
+})();
+</script>
+</body>
+</html>
